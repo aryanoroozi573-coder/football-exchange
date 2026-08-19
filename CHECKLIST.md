@@ -113,8 +113,10 @@
 - [ ] اجرای migration روی D1 واقعی و قرار دادن `database_id` در Wrangler
 - [ ] اجرای migration و تست تراکنش اتمیک موجودی، سهم، عرضه و referral
 - [x] انتقال settlement خرید اولیه و referral به transaction/batch اتمیک D1 _(orders matching هنوز باقی است)_
-- [ ] تبدیل کامل API به Workers با storage پایدار؛ routeهای clubs، orders، خرید اولیه، admin و treasury اضافه شده‌اند؛ matching کامل و wallet routes باقی است
+- [ ] تبدیل کامل API به Workers با storage پایدار؛ routeهای clubs، orders، خرید اولیه، admin، wallet و treasury اضافه شده‌اند؛ matching/fill settlement باقی است
+- [x] routeهای wallet، transaction و ثبت سفارش D1 اضافه شد _(order matching/fill settlement هنوز باقی است)_
 - [x] پیاده‌سازی Worker اولیه برای health، register/login/logout، session expiry، CORS محدود و rate limit D1
+- [x] جایگزینی hash موقت با PBKDF2 Web Crypto در Worker
 - [ ] ساخت مسیر واقعی login/register در frontend و نگهداری امن نشست API
 - [x] endpointهای admin برای قیمت، event، عرضه، فهرست کاربران/سفارش‌ها/تراکنش‌ها و treasury اضافه شد
 - [ ] اتصال کامل پنل UI ادمین و تست روی D1 واقعی

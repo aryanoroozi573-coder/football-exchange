@@ -23,8 +23,8 @@ export interface WorkerEnv {
   function id() { return crypto.randomUUID(); }
   function token() { const bytes = new Uint8Array(32); crypto.getRandomValues(bytes); return [...bytes].map(value => value.toString(16).padStart(2, '0')).join(''); }
   async function sha256(value: string) { const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value)); return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join(''); }
-  async function passwordHash(password: string, salt = token()) { const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`${salt}:${password}`)); return `${salt}:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`; }
-  async function passwordMatches(password: string, stored: string) { const [salt] = stored.split(':'); return stored === await passwordHash(password, salt); }
+  async function passwordHash(password: string, salt = token()) { const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']); const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: encoder.encode(salt), iterations: 120000, hash: 'SHA-256' }, key, 256); return `pbkdf2$${salt}$120000$${[...new Uint8Array(bits)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`; }
+  async function passwordMatches(password: string, stored: string) { const [scheme, salt, iterations, expected] = stored.split('$'); if (scheme !== 'pbkdf2' || !salt || iterations !== '120000' || !expected) return false; const actual = await passwordHash(password, salt); return actual === stored; }
   function expiry(env: WorkerEnv) { return Math.floor(Date.now() / 1000) + Number(env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7); }
   function bearer(request: Request) { return request.headers.get('Authorization')?.replace(/^Bearer\s+/i, ''); }
 
@@ -74,6 +74,33 @@ export interface WorkerEnv {
   async function orders(env: WorkerEnv, origin: string) {
     const rows = await env.DB.prepare("SELECT id,user_id AS userId,club_id AS clubId,side,price_cents,shares,remaining FROM orders WHERE status='OPEN' AND remaining > 0 ORDER BY created_at").all<{ id: string }>();
     return json({ orders: rows.results }, 200, origin);
+  }
+
+  async function wallet(request: Request, env: WorkerEnv, origin: string) {
+    const user = await currentUser(request, env); if (!user) return json({ error: 'Unauthorized' }, 401, origin);
+    const row = await env.DB.prepare('SELECT balance_cents,reserved_cents FROM wallets WHERE user_id=?').bind(user.id).first<{ balance_cents: number; reserved_cents: number }>();
+    return json({ balanceCents: row?.balance_cents || 0, reservedCents: row?.reserved_cents || 0, availableCents: (row?.balance_cents || 0) - (row?.reserved_cents || 0), currency: 'USDT' }, 200, origin);
+  }
+
+  async function transactions(request: Request, env: WorkerEnv, origin: string) {
+    const user = await currentUser(request, env); if (!user) return json({ error: 'Unauthorized' }, 401, origin);
+    const rows = await env.DB.prepare('SELECT * FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id).all(); return json({ transactions: rows.results, currency: 'USDT' }, 200, origin);
+  }
+
+  async function placeOrder(request: Request, env: WorkerEnv, origin: string) {
+    const user = await currentUser(request, env); if (!user) return json({ error: 'Unauthorized' }, 401, origin);
+    const body = await request.json() as { clubId?: string; side?: 'BUY' | 'SELL'; priceCents?: number; shares?: number };
+    if (!body.clubId || !['BUY', 'SELL'].includes(body.side || '') || !Number.isInteger(body.priceCents) || (body.priceCents || 0) < 1 || !Number.isInteger(body.shares) || (body.shares || 0) < 1) return json({ error: 'Invalid order' }, 400, origin);
+    const shares = body.shares as number; const priceCents = body.priceCents as number; const orderId = id();
+    if (body.side === 'SELL') {
+      const holding = await env.DB.prepare('SELECT shares FROM holdings WHERE user_id=? AND club_id=?').bind(user.id, body.clubId).first<{ shares: number }>(); if (!holding || holding.shares < shares) return json({ error: 'Insufficient shares' }, 409, origin);
+      await env.DB.batch([env.DB.prepare('UPDATE holdings SET shares=shares-? WHERE user_id=? AND club_id=? AND shares>=?').bind(shares, user.id, body.clubId, shares), env.DB.prepare("INSERT INTO orders(id,user_id,club_id,side,status,price_cents,shares,remaining) VALUES(?,?,?,'SELL','OPEN',?,?,?)").bind(orderId, user.id, body.clubId, priceCents, shares, shares), env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), user.id, 'PLACE_ORDER', 'ORDER', orderId, JSON.stringify({ side: 'SELL', shares, priceCents }))]);
+      return json({ id: orderId, status: 'OPEN', remaining: shares }, 201, origin);
+    }
+    const walletRow = await env.DB.prepare('SELECT balance_cents,reserved_cents FROM wallets WHERE user_id=?').bind(user.id).first<{ balance_cents: number; reserved_cents: number }>(); const total = priceCents * shares;
+    if (!walletRow || walletRow.balance_cents - walletRow.reserved_cents < total) return json({ error: 'Insufficient funds' }, 409, origin);
+    await env.DB.batch([env.DB.prepare('UPDATE wallets SET reserved_cents=reserved_cents+? WHERE user_id=? AND balance_cents-reserved_cents>=?').bind(total, user.id, total), env.DB.prepare("INSERT INTO orders(id,user_id,club_id,side,status,price_cents,shares,remaining) VALUES(?,?,?,'BUY','OPEN',?,?,?)").bind(orderId, user.id, body.clubId, priceCents, shares, shares), env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), user.id, 'PLACE_ORDER', 'ORDER', orderId, JSON.stringify({ side: 'BUY', shares, priceCents }))]);
+    return json({ id: orderId, status: 'OPEN', remaining: shares }, 201, origin);
   }
 
   async function primaryPurchase(request: Request, env: WorkerEnv, origin: string) {
@@ -135,7 +162,7 @@ export interface WorkerEnv {
 
   async function adminList(request: Request, env: WorkerEnv, origin: string, kind: string) {
     const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
-    const queries: Record<string, string> = { users: 'SELECT id,email,name,role,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500', orders: 'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500', transactions: 'SELECT * FROM transactions ORDER BY created_at DESC LIMIT 500' };
+    const queries: Record<string, string> = { users: 'SELECT id,email,name,role,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500', orders: 'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500', transactions: 'SELECT * FROM transactions ORDER BY created_at DESC LIMIT 500', withdrawals: 'SELECT * FROM withdrawal_requests ORDER BY created_at DESC LIMIT 500' };
     const query = queries[kind]; if (!query) return json({ error: 'Unknown admin resource' }, 404, origin); const result = await env.DB.prepare(query).all(); return json({ [kind]: result.results }, 200, origin);
   }
 
@@ -186,6 +213,9 @@ export interface WorkerEnv {
     if (url.pathname === '/api/session' && request.method === 'GET') { const user = await currentUser(request, env); return user ? json({ user }, 200, origin) : json({ error: 'Unauthorized' }, 401, origin); }
     if (url.pathname === '/api/clubs' && request.method === 'GET') return clubs(env, origin);
     if (url.pathname === '/api/orders' && request.method === 'GET') return orders(env, origin);
+    if (url.pathname === '/api/orders' && request.method === 'POST') return placeOrder(request, env, origin);
+    if (url.pathname === '/api/wallet' && request.method === 'GET') return wallet(request, env, origin);
+    if (url.pathname === '/api/wallet/transactions' && request.method === 'GET') return transactions(request, env, origin);
     if (url.pathname === '/api/primary-purchases' && request.method === 'POST') return primaryPurchase(request, env, origin);
     if (url.pathname.startsWith('/api/admin/clubs/') && url.pathname.endsWith('/price') && request.method === 'POST') return adminPrice(request, env, origin, url.pathname.split('/')[4]);
     if (url.pathname.startsWith('/api/admin/clubs/') && url.pathname.endsWith('/supply') && request.method === 'POST') return adminSupply(request, env, origin, url.pathname.split('/')[4]);
@@ -194,6 +224,7 @@ export interface WorkerEnv {
     if (url.pathname === '/api/withdrawals' && request.method === 'POST') return withdrawalQueue(request, env, origin);
     if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/approve') && request.method === 'POST') return approveWithdrawal(request, env, origin, url.pathname.split('/')[3]);
     if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/reject') && request.method === 'POST') return rejectWithdrawal(request, env, origin, url.pathname.split('/')[3]);
+    if (url.pathname === '/api/admin/withdrawals' && request.method === 'GET') return adminList(request, env, origin, 'withdrawals');
     if (url.pathname === '/api/treasury/status' && request.method === 'GET') { const user = await currentUser(request, env); if (user?.role !== 'ADMIN') return json({ error: 'Admin access required' }, 403, origin); const treasury = await env.DB.prepare('SELECT balance_cents,market_making_budget_cents,market_making_spent_cents,withdrawals_enabled,market_making_enabled,daily_withdrawal_limit_cents FROM treasury WHERE id=1').first(); return json({ treasury }, 200, origin); }
     return json({ error: 'Not found' }, 404, origin);
   }
