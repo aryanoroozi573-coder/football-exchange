@@ -1,4 +1,4 @@
-interface D1StatementLike { bind(...values: unknown[]): D1StatementLike; first<T = unknown>(): Promise<T | null>; run(): Promise<unknown>; }
+interface D1StatementLike { bind(...values: unknown[]): D1StatementLike; first<T = unknown>(): Promise<T | null>; all<T = unknown>(): Promise<{ results: T[] }>; run(): Promise<unknown>; }
 interface D1DatabaseLike { prepare(query: string): D1StatementLike; batch(statements: D1StatementLike[]): Promise<unknown>; }
 
 export interface WorkerEnv {
@@ -64,6 +64,45 @@ export interface WorkerEnv {
     return json({ token: raw, expiresAt, user: { id: user.id, email: user.email, name: user.name, role: user.role, referralCode: user.referral_code } }, 200, origin);
   }
 
+  async function clubs(env: WorkerEnv, origin: string) {
+    const rows = await env.DB.prepare('SELECT id,code,name,price_cents,shares_issued,is_frozen,frozen_reason FROM clubs ORDER BY name').all<{ id: string }>();
+    return json({ clubs: rows.results }, 200, origin);
+  }
+
+  async function orders(env: WorkerEnv, origin: string) {
+    const rows = await env.DB.prepare("SELECT id,user_id AS userId,club_id AS clubId,side,price_cents,shares,remaining FROM orders WHERE status='OPEN' AND remaining > 0 ORDER BY created_at").all<{ id: string }>();
+    return json({ orders: rows.results }, 200, origin);
+  }
+
+  async function primaryPurchase(request: Request, env: WorkerEnv, origin: string) {
+    const user = await currentUser(request, env); if (!user) return json({ error: 'Unauthorized' }, 401, origin);
+    if (!await rateLimit(request, env, 'primary-purchase', 20)) return json({ error: 'Too many requests' }, 429, origin);
+    const body = await request.json() as { clubId?: string; shares?: number }; const shares = body.shares || 0;
+    if (!body.clubId || !Number.isInteger(shares) || shares < 1 || shares > 100000) return json({ error: 'Invalid primary purchase' }, 400, origin);
+    const club = await env.DB.prepare('SELECT id,price_cents,shares_issued,is_frozen FROM clubs WHERE id = ?').bind(body.clubId).first<{ id: string; price_cents: number; shares_issued: number; is_frozen: number }>();
+    const wallet = await env.DB.prepare('SELECT balance_cents FROM wallets WHERE user_id = ?').bind(user.id).first<{ balance_cents: number }>();
+    if (!club) return json({ error: 'Club not found' }, 404, origin);
+    const total = club.price_cents * shares; const commission = Math.floor(total * 0.3);
+    if (club.is_frozen) return json({ error: 'Club is currently frozen' }, 403, origin);
+    if (shares > club.shares_issued) return json({ error: 'Insufficient primary supply' }, 409, origin);
+    if (!wallet || wallet.balance_cents < total) return json({ error: 'Insufficient funds' }, 409, origin);
+    const referrer = await env.DB.prepare('SELECT referred_by FROM users WHERE id = ?').bind(user.id).first<{ referred_by: string | null }>();
+    const referrerId = referrer?.referred_by || null;
+    const statements = [
+      env.DB.prepare('UPDATE wallets SET balance_cents = balance_cents - ? WHERE user_id = ? AND balance_cents >= ?').bind(total, user.id, total),
+      env.DB.prepare('UPDATE clubs SET shares_issued = shares_issued - ? WHERE id = ? AND shares_issued >= ?').bind(shares, club.id, shares),
+      env.DB.prepare('INSERT INTO holdings(user_id,club_id,shares) VALUES(?,?,?) ON CONFLICT(user_id,club_id) DO UPDATE SET shares = shares + excluded.shares').bind(user.id, club.id, shares),
+      env.DB.prepare('INSERT INTO transactions(id,user_id,type,amount_cents,club_id,shares,reference) VALUES(?,?,?,?,?,?,?)').bind(id(), user.id, 'PRIMARY_BUY', total, club.id, shares, `primary:${club.id}:${shares}`),
+      env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), user.id, 'PRIMARY_PURCHASE', 'CLUB', club.id, JSON.stringify({ shares, total, commission }))
+    ];
+    if (referrerId && commission > 0) {
+      statements.push(env.DB.prepare('UPDATE wallets SET balance_cents = balance_cents + ? WHERE user_id = ?').bind(commission, referrerId));
+      statements.push(env.DB.prepare('INSERT INTO transactions(id,user_id,type,amount_cents,reference) VALUES(?,?,?,?,?)').bind(id(), referrerId, 'REFERRAL_COMMISSION', commission, `referral:${user.id}`));
+    }
+    await env.DB.batch(statements);
+    return json({ clubId: club.id, shares, unitPriceCents: club.price_cents, totalCents: total, commissionCents: commission, referralRate: 0.3 }, 201, origin);
+  }
+
   async function app(request: Request, env: WorkerEnv) {
     const origin = allowedOrigin(request, env); if (request.method === 'OPTIONS') return json({}, 204, origin); const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/api/health') return json({ ok: true, service: 'football-exchange-worker' }, 200, origin);
@@ -71,6 +110,9 @@ export interface WorkerEnv {
     if (url.pathname === '/api/auth/login' && request.method === 'POST') return login(request, env, origin);
     if (url.pathname === '/api/auth/logout' && request.method === 'POST') { const raw = bearer(request); if (raw) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(raw)).run(); return json({ ok: true }, 200, origin); }
     if (url.pathname === '/api/session' && request.method === 'GET') { const user = await currentUser(request, env); return user ? json({ user }, 200, origin) : json({ error: 'Unauthorized' }, 401, origin); }
+    if (url.pathname === '/api/clubs' && request.method === 'GET') return clubs(env, origin);
+    if (url.pathname === '/api/orders' && request.method === 'GET') return orders(env, origin);
+    if (url.pathname === '/api/primary-purchases' && request.method === 'POST') return primaryPurchase(request, env, origin);
     if (url.pathname === '/api/treasury/status' && request.method === 'GET') { const user = await currentUser(request, env); if (user?.role !== 'ADMIN') return json({ error: 'Admin access required' }, 403, origin); const treasury = await env.DB.prepare('SELECT balance_cents,market_making_budget_cents,market_making_spent_cents,withdrawals_enabled,market_making_enabled,daily_withdrawal_limit_cents FROM treasury WHERE id=1').first(); return json({ treasury }, 200, origin); }
     return json({ error: 'Not found' }, 404, origin);
   }

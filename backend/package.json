@@ -27,6 +27,7 @@
     "supertest": "^7.1.4",
     "tsx": "latest",
     "typescript": "latest",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "wrangler": "^4.124.0"
   }
 }

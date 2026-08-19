@@ -35,3 +35,7 @@ async function withdrawApi(token, amount, reference) { return nodarApi('/wallet/
 async function transactionsApi(token) { return nodarApi('/wallet/transactions', { headers: { Authorization: `Bearer ${token}` } }); }
 async function primaryPurchaseApi(token, clubId, shares) { return nodarApi('/primary-purchases', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ clubId, shares }) }); }
 async function adminPriceApi(token, clubId, impact) { return nodarApi(`/admin/clubs/${encodeURIComponent(clubId)}/price`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ impact }) }); }
+async function registerApi(email, password, name, referralCode) { return nodarApi('/auth/register', { method: 'POST', body: JSON.stringify({ email, password, name, referralCode }) }); }
+async function loginApi(email, password) { return nodarApi('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); }
+async function sessionApi(token) { return nodarApi('/session', { headers: { Authorization: `Bearer ${token}` } }); }
+async function logoutApi(token) { return nodarApi('/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); }
