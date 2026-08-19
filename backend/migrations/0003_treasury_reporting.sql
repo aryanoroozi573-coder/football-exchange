@@ -1,0 +1,25 @@
+CREATE TABLE IF NOT EXISTS treasury_ledger (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('FUNDING','WITHDRAWAL_RESERVE','WITHDRAWAL_SENT','WITHDRAWAL_RELEASE','MARKET_MAKING_ALLOCATION','MARKET_MAKING_RETURN','FEE')),
+  amount_cents INTEGER NOT NULL,
+  reference TEXT NOT NULL UNIQUE,
+  metadata_json TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS market_making_ledger (
+  id TEXT PRIMARY KEY,
+  order_id TEXT,
+  club_id TEXT NOT NULL REFERENCES clubs(id),
+  side TEXT NOT NULL CHECK (side IN ('BUY','SELL')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  budget_cents INTEGER NOT NULL CHECK (budget_cents >= 0),
+  realized_pnl_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS custody_webhooks (
+  event_id TEXT PRIMARY KEY,
+  network TEXT NOT NULL,
+  tx_hash TEXT,
+  payload_hash TEXT NOT NULL,
+  processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

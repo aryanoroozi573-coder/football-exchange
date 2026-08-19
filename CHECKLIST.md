@@ -126,6 +126,12 @@
 - [ ] بررسی حقوقی و امنیتی پرداخت USDT قبل از فعال‌سازی پول واقعی
 - [x] withdrawal queue، reserved balance، rejection و approval دومرحله‌ای در Worker اضافه شد _(feature flag خاموش)_
 - [ ] custody و webhook برای برداشت واقعی USDT
+- [x] custody webhook boundary با signature verification و idempotency اضافه شد _(انتقال زنجیره‌ای عمداً خاموش است)_
+- [x] migration ledger گزارش خزانه و market making اضافه شد
+- [x] endpoint گزارش موجودی خزانه، حجم market making و realized P/L اضافه شد _(پس از migration D1 قابل استفاده است)_
+- [ ] انتخاب provider custody، شبکه، key management و اجرای تراکنش واقعی
+- [ ] backup/restore زمان‌بندی‌شده و restore drill روی D1 واقعی
+- [ ] بررسی حقوقی و امنیتی رسمی پرداخت واقعی USDT
 - [ ] تست integration واقعی D1 _(Wrangler local روی Windows با `workerd` خطای illegal instruction داد)_
 - [ ] تست staging، backup/restore و مانیتورینگ قبل از production
 
