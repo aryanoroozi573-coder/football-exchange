@@ -126,9 +126,11 @@
 
 ### انتشار
 
-- [ ] ساخت repository خصوصی GitHub _(نیازمند حساب/نام repository مقصد)_
-- [ ] اجرای `git status` و اطمینان از خارج بودن `.env` و secretها
+- [x] ساخت repository خصوصی GitHub (`aryanoroozi573-coder/football-exchange`)
+- [x] اجرای `git status` و اطمینان از خارج بودن `.env` و secretها
+- [x] commit و push امن به branch `main`
 - [ ] اتصال repository به Cloudflare Pages برای frontend _(نیازمند حساب Cloudflare و نام پروژه)_
+- [ ] نصب/اجرای Wrangler و ساخت D1 _(npm با خطای شبکه `ECONNRESET` متوقف شد)_
 - [ ] انتشار backend فقط بعد از تکمیل Workers adapter و persistence
 - [ ] تست ثبت‌نام، login، خرید، referral، admin و webhook در staging
 - [ ] فعال‌سازی production و پایش خطاها

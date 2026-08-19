@@ -2,11 +2,11 @@
 
 ## GitHub
 
-The local repository is initialized on branch `main`. The remote private repository still needs to be created in the owner's GitHub account and added as `origin`. Do not add or force-add `backend/.env`.
+The private repository `aryanoroozi573-coder/football-exchange` is connected as `origin`, and the initial commit is pushed to branch `main`. Do not add or force-add `backend/.env`.
 
 ## Cloudflare Pages
 
-The static frontend can be deployed from the repository root with no build command and `.` as the output directory. The backend Worker is not production-ready: `backend/src/worker.ts` intentionally returns `501` until durable storage and the Workers adapter are implemented.
+The static frontend can be deployed from the repository root with no build command and `.` as the output directory. D1 migration and an initial Worker auth runtime are committed; trading/admin/treasury routes still need completion before production.
 
 ## Treasury controls
 
