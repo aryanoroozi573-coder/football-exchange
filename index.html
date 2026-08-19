@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Football Exchange | Club Market</title>
+  <meta name="description" content="Football Exchange; the live football club market">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="brand.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="#market" aria-label="Football Exchange market">
+        <span class="brand-mark" aria-hidden="true"><b>F</b><i>X</i></span>
+        <span><strong>Football Exchange</strong><small>Live club market</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a class="active" href="#market">Market <small>Live</small></a>
+        <a href="#portfolio">Portfolio <small>Holdings</small></a>
+        <a href="#news">Events <small>Football</small></a>
+      </nav>
+      <div class="top-actions">
+        <button class="icon-button" id="themeButton" title="Change theme">◐</button>
+        <button class="wallet-pill" id="depositButton"><span class="usdt">₮</span><span id="headerBalance">2,450.00</span><small>USDT</small><b>+</b></button>
+        <button class="avatar" id="accountButton" title="Account">AM</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" id="market">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span> LIVE MARKET · PREMIER LEAGUE</div>
+          <h1>Trade the<br><em>beautiful game.</em><small>Football, with a market view.</small></h1>
+          <p>Back the clubs you believe in and follow every moment that moves the market.<br><span>Real-time energy. Smarter club exposure.</span></p>
+          <div class="hero-actions"><button class="primary-button" data-scroll="market-grid">Explore market <small>View clubs</small> <span>←</span></button><button class="text-button" data-scroll="news">Latest events <small>Live feed</small> <span>↗</span></button></div>
+        </div>
+        <div class="hero-visual" aria-label="Market performance preview">
+          <div class="pitch-lines"></div>
+          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+          <div class="hero-ball">⚽</div>
+          <div class="float-card card-top"><span class="mini-icon green">↗</span><div><small>Market growth · TODAY</small><strong>+4.82%</strong></div></div>
+          <div class="float-card card-bottom"><span class="crest-mini">MC</span><div><small>Top mover · TODAY</small><strong>Manchester City <i>+12.4%</i></strong></div></div>
+        </div>
+      </section>
+
+      <section class="stats-strip">
+        <div><small>Total market value</small><strong>$1.24B</strong><span class="positive">+8.6%</span></div>
+        <div><small>24h trading volume</small><strong>$18.42M</strong><span class="neutral">2,480 trades</span></div>
+        <div><small>Active clubs</small><strong>20</strong><span class="neutral">Premier League</span></div>
+        <div class="market-open"><span class="live-dot"></span><strong>Market is open</strong><small>Closes in 3h 22m</small></div>
+      </section>
+
+      <section class="content-section" id="market-grid">
+        <div class="section-heading"><div><span class="section-kicker">MARKET PULSE</span><h2>Clubs <small>Explore the market</small></h2></div><div class="filters"><button class="filter active">All clubs</button><button class="filter">Top movers</button><button class="filter">Highest volume</button></div></div>
+        <div class="club-grid" id="clubGrid"></div>
+      </section>
+
+      <section class="secondary-market" id="orderbook">
+        <div class="section-heading"><div><span class="section-kicker">SECONDARY MARKET</span><h2>Order book <small>Open liquidity</small></h2></div><button class="primary-button" id="newOrderButton">＋ New sell order <small>List shares</small></button></div>
+        <div class="orderbook-layout"><div class="orderbook-intro"><strong>Set your own price</strong><p>Browse open sell orders or list your club shares at the price you choose.</p><div class="orderbook-note"><span>◎</span><small>Trading fee<br><b>0.5%</b></small></div></div><div class="orders-table"><div class="orders-head"><span>Club</span><span>Price per share</span><span>Quantity</span><span>Action</span></div><div id="orderList"></div></div></div>
+      </section>
+
+      <section class="admin-panel" id="adminPanel">
+        <div><span class="section-kicker">MARKET CONTROL</span><h2>Admin panel</h2><p>Publish football events and update club market impact.</p></div>
+        <div class="admin-fields"><label>Club<select id="adminClub"></select></label><label>Event<select id="adminEvent"><option value="goal">Goal</option><option value="win">Win</option><option value="loss">Loss</option><option value="yellow">Yellow card</option><option value="red">Red card</option><option value="corner">Corner</option><option value="penalty">Scored penalty</option><option value="missedPenalty">Missed penalty</option><option value="save">Goalkeeper save</option><option value="cleanSheet">Clean sheet</option><option value="injury">Injury</option><option value="offside">Offside</option><option value="transfer">Transfer</option></select></label><label>Price impact (%)<input id="adminImpact" type="number" step="0.1" value="2"></label><button class="primary-button" id="adminApply">Publish event</button></div>
+      </section>
+
+      <section class="lower-grid">
+        <section class="panel portfolio-panel" id="portfolio"><div class="panel-heading"><div><span class="section-kicker">YOUR ASSETS</span><h2>Portfolio</h2></div><button class="link-button" data-scroll="portfolio">View all →</button></div><div id="portfolioContent"></div></section>
+        <section class="panel events-panel" id="news"><div class="panel-heading"><div><span class="section-kicker">FOOTBALL MOVES VALUE</span><h2>Latest events</h2></div><button class="link-button" id="simulateButton">＋ Simulate event</button></div><div id="eventList"></div></section>
+      </section>
+
+      <section class="panel transactions-panel" id="transactions"><div class="panel-heading"><div><span class="section-kicker">CLEAR ACCOUNTING</span><h2>Transaction history</h2></div><span class="transaction-balance">Balance: <b id="transactionBalance">$0.00</b></span></div><div id="transactionList"></div></section>
+
+      <section class="disclaimer"><span>ⓘ</span><p>This is a demo market. Prices are simulated from football events and have no real-world financial value.</p></section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="close-modal" id="closeModal">×</button><div id="modalBody"></div></div></div>
+  <div class="toast" id="toast"></div>
+  <script>window.NODAR_API_BASE = '';</script>
+  <script src="api-client.js"></script>
+  <script src="app.js"></script>
+  <script src="english-ui.js"></script>
+</body>
+</html>

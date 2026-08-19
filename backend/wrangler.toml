@@ -1,0 +1,17 @@
+name = "nodar-market-api"
+main = "src/worker.ts"
+compatibility_date = "2026-08-19"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "football-exchange"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+# Public, non-secret configuration only.
+# Store secrets with: wrangler secret put FOOTBALL_API_KEY
+# Store secrets with: wrangler secret put PAYMENT_WEBHOOK_SECRET
+TREASURY_WITHDRAWALS_ENABLED = "false"
+TREASURY_MARKET_MAKING_ENABLED = "false"
+TREASURY_MARKET_MAKING_BUDGET = "0"

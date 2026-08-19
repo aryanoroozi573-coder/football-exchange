@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderStatus {
+  OPEN
+  FILLED
+  CANCELLED
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  PRIMARY_BUY
+  SECONDARY_BUY
+  SECONDARY_SELL
+  FEE
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  name         String?
+  passwordHash String
+  role         UserRole      @default(USER)
+  createdAt    DateTime      @default(now())
+  wallet       Wallet?
+  holdings     Holding[]
+  orders       Order[]
+  transactions Transaction[]
+}
+
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  balance   Decimal  @default(0) @db.Decimal(24, 8)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+}
+
+model Club {
+  id           String        @id @default(cuid())
+  name         String
+  code         String        @unique
+  price        Decimal       @db.Decimal(18, 8)
+  sharesIssued Int
+  isFrozen     Boolean       @default(false)
+  frozenReason String?
+  holdings     Holding[]
+  orders       Order[]
+  events       FootballEvent[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Holding {
+  id      String @id @default(cuid())
+  userId  String
+  clubId  String
+  shares  Int    @default(0)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club    Club   @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  @@unique([userId, clubId])
+}
+
+model Order {
+  id         String      @id @default(cuid())
+  userId     String
+  clubId     String
+  side       OrderSide
+  status     OrderStatus @default(OPEN)
+  price      Decimal     @db.Decimal(18, 8)
+  shares     Int
+  remaining  Int
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club       Club        @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  @@index([clubId, side, status, price])
+}
+
+model Transaction {
+  id        String          @id @default(cuid())
+  userId    String
+  type      TransactionType
+  amount    Decimal         @db.Decimal(24, 8)
+  clubId    String?
+  shares    Int?
+  reference String?
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+  @@index([userId, createdAt])
+}
+
+model FootballEvent {
+  id        String   @id @default(cuid())
+  clubId    String
+  type      String
+  impact    Decimal  @db.Decimal(8, 4)
+  title     String
+  metadata  Json?
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@index([clubId, createdAt])
+}
+
+model FootballMatch {
+  id         String   @id @default(cuid())
+  externalId String   @unique
+  homeClubId String?
+  awayClubId String?
+  homeTeam   String
+  awayTeam   String
+  utcDate    DateTime
+  status     String   // TIMED, IN_PLAY, PAUSED, FINISHED, SUSPENDED
+  scoreHome  Int?
+  scoreAway  Int?
+  updatedAt  DateTime @updatedAt
+}
+
+model ApiQuotaLog {
+  id        String   @id @default(cuid())
+  endpoint  String
+  dateStr   String   // YYYY-MM-DD
+  createdAt DateTime @default(now())
+  @@index([dateStr])
+}
+
