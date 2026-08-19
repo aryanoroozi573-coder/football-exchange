@@ -112,16 +112,19 @@
 - [x] طراحی migration اولیه D1 برای users، wallets، holdings، orders، sessions، rate limits، audit، treasury و withdrawal queue
 - [ ] اجرای migration روی D1 واقعی و قرار دادن `database_id` در Wrangler
 - [ ] اجرای migration و تست تراکنش اتمیک موجودی، سهم، عرضه و referral
-- [ ] انتقال settlement خرید اولیه، referral و سفارش‌ها به transaction/batch اتمیک D1
-- [ ] تبدیل کامل API به Workers با storage پایدار؛ `backend/src/worker.ts` فعلاً فقط auth/session اولیه دارد
+- [x] انتقال settlement خرید اولیه و referral به transaction/batch اتمیک D1 _(orders matching هنوز باقی است)_
+- [ ] تبدیل کامل API به Workers با storage پایدار؛ routeهای clubs، orders، خرید اولیه، admin و treasury اضافه شده‌اند؛ matching کامل و wallet routes باقی است
 - [x] پیاده‌سازی Worker اولیه برای health، register/login/logout، session expiry، CORS محدود و rate limit D1
 - [ ] ساخت مسیر واقعی login/register در frontend و نگهداری امن نشست API
-- [ ] تکمیل پنل ادمین با endpointهای واقعی و ثبت audit log
+- [x] endpointهای admin برای قیمت، event، عرضه، فهرست کاربران/سفارش‌ها/تراکنش‌ها و treasury اضافه شد
+- [ ] اتصال کامل پنل UI ادمین و تست روی D1 واقعی
 - [ ] تنظیم دامنه، CORS محدود به دامنه سایت و rate limit توزیع‌شده
 - [ ] ثبت secretها فقط در Cloudflare/Vercel Environment Variables
 - [ ] لغو و تولید دوباره هر API key که قبلاً hardcode شده بود
 - [ ] بررسی حقوقی و امنیتی پرداخت USDT قبل از فعال‌سازی پول واقعی
-- [ ] طراحی withdrawal queue، approval ادمین، custody و webhook برای برداشت واقعی
+- [x] withdrawal queue، reserved balance، rejection و approval دومرحله‌ای در Worker اضافه شد _(feature flag خاموش)_
+- [ ] custody و webhook برای برداشت واقعی USDT
+- [ ] تست integration واقعی D1 _(Wrangler local روی Windows با `workerd` خطای illegal instruction داد)_
 - [ ] تست staging، backup/restore و مانیتورینگ قبل از production
 
 ### انتشار

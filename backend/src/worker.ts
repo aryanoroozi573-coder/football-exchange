@@ -1,5 +1,6 @@
 interface D1StatementLike { bind(...values: unknown[]): D1StatementLike; first<T = unknown>(): Promise<T | null>; all<T = unknown>(): Promise<{ results: T[] }>; run(): Promise<unknown>; }
 interface D1DatabaseLike { prepare(query: string): D1StatementLike; batch(statements: D1StatementLike[]): Promise<unknown>; }
+interface WorkerUser { id: string; email: string; role: 'USER' | 'ADMIN'; name?: string | null; referral_code?: string; referred_by?: string | null; }
 
 export interface WorkerEnv {
     DB: D1DatabaseLike;
@@ -27,9 +28,10 @@ export interface WorkerEnv {
   function expiry(env: WorkerEnv) { return Math.floor(Date.now() / 1000) + Number(env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7); }
   function bearer(request: Request) { return request.headers.get('Authorization')?.replace(/^Bearer\s+/i, ''); }
 
-  async function currentUser(request: Request, env: WorkerEnv) {
+  async function currentUser(request: Request, env: WorkerEnv): Promise<WorkerUser | undefined> {
     const raw = bearer(request); if (!raw) return undefined;
-    return env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > unixepoch()').bind(await sha256(raw)).first<Record<string, unknown>>();
+    const user = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > unixepoch()').bind(await sha256(raw)).first<WorkerUser>();
+    return user || undefined;
   }
 
   async function rateLimit(request: Request, env: WorkerEnv, bucketName: string, limit = 30) {
@@ -103,6 +105,78 @@ export interface WorkerEnv {
     return json({ clubId: club.id, shares, unitPriceCents: club.price_cents, totalCents: total, commissionCents: commission, referralRate: 0.3 }, 201, origin);
   }
 
+  async function admin(request: Request, env: WorkerEnv) { const user = await currentUser(request, env); return user?.role === 'ADMIN' ? user : undefined; }
+  async function audit(env: WorkerEnv, actorId: string, action: string, entityType: string, entityId: string, metadata: unknown) {
+    return env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), actorId, action, entityType, entityId, JSON.stringify(metadata)).run();
+  }
+
+  async function adminPrice(request: Request, env: WorkerEnv, origin: string, clubId: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
+    const body = await request.json() as { impact?: number; title?: string; type?: string }; const impact = body.impact || 0;
+    if (!Number.isFinite(impact) || impact < -100 || impact > 100 || impact === 0) return json({ error: 'Invalid price impact' }, 400, origin);
+    const club = await env.DB.prepare('SELECT price_cents FROM clubs WHERE id = ?').bind(clubId).first<{ price_cents: number }>(); if (!club) return json({ error: 'Club not found' }, 404, origin);
+    const price = Math.max(1, Math.round(club.price_cents * (1 + impact / 100)));
+    await env.DB.batch([
+      env.DB.prepare('UPDATE clubs SET price_cents = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(price, clubId),
+      env.DB.prepare('INSERT INTO football_events(id,club_id,type,impact_basis_points,title) VALUES(?,?,?,?,?)').bind(id(), clubId, body.type || 'admin', Math.round(impact * 100), body.title || 'Admin market update'),
+      env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), actor.id, 'UPDATE_PRICE', 'CLUB', clubId, JSON.stringify({ impact, price }))
+    ]);
+    return json({ clubId, priceCents: price, impact }, 200, origin);
+  }
+
+  async function adminSupply(request: Request, env: WorkerEnv, origin: string, clubId: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
+    const body = await request.json() as { sharesIssued?: number }; const sharesIssued = body.sharesIssued;
+    if (!Number.isInteger(sharesIssued) || (sharesIssued || 0) < 0) return json({ error: 'Invalid primary supply' }, 400, origin);
+    const result = await env.DB.prepare('UPDATE clubs SET shares_issued = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(sharesIssued, clubId).run();
+    await audit(env, actor.id, 'UPDATE_SUPPLY', 'CLUB', clubId, { sharesIssued });
+    return json({ ok: true, sharesIssued, result }, 200, origin);
+  }
+
+  async function adminList(request: Request, env: WorkerEnv, origin: string, kind: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
+    const queries: Record<string, string> = { users: 'SELECT id,email,name,role,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500', orders: 'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500', transactions: 'SELECT * FROM transactions ORDER BY created_at DESC LIMIT 500' };
+    const query = queries[kind]; if (!query) return json({ error: 'Unknown admin resource' }, 404, origin); const result = await env.DB.prepare(query).all(); return json({ [kind]: result.results }, 200, origin);
+  }
+
+  async function treasuryConfigure(request: Request, env: WorkerEnv, origin: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
+    const body = await request.json() as { budgetCents?: number; dailyWithdrawalLimitCents?: number; marketMakingEnabled?: boolean; withdrawalsEnabled?: boolean };
+    if (![body.budgetCents, body.dailyWithdrawalLimitCents].every(value => value === undefined || (Number.isInteger(value) && value >= 0))) return json({ error: 'Invalid treasury settings' }, 400, origin);
+    await env.DB.prepare('UPDATE treasury SET market_making_budget_cents = COALESCE(?,market_making_budget_cents), daily_withdrawal_limit_cents = COALESCE(?,daily_withdrawal_limit_cents), market_making_enabled = COALESCE(?,market_making_enabled), withdrawals_enabled = COALESCE(?,withdrawals_enabled), updated_at = CURRENT_TIMESTAMP WHERE id=1').bind(body.budgetCents ?? null, body.dailyWithdrawalLimitCents ?? null, body.marketMakingEnabled === undefined ? null : body.marketMakingEnabled ? 1 : 0, body.withdrawalsEnabled === undefined ? null : body.withdrawalsEnabled ? 1 : 0).run();
+    await audit(env, actor.id, 'CONFIGURE_TREASURY', 'TREASURY', '1', body); return json({ ok: true }, 200, origin);
+  }
+
+  async function withdrawalQueue(request: Request, env: WorkerEnv, origin: string) {
+    const user = await currentUser(request, env); if (!user) return json({ error: 'Unauthorized' }, 401, origin);
+    const settings = await env.DB.prepare('SELECT withdrawals_enabled,daily_withdrawal_limit_cents FROM treasury WHERE id=1').first<{ withdrawals_enabled: number; daily_withdrawal_limit_cents: number }>();
+    if (!settings?.withdrawals_enabled || env.TREASURY_WITHDRAWALS_ENABLED !== 'true') return json({ error: 'Treasury withdrawals are disabled' }, 503, origin);
+    const body = await request.json() as { amountCents?: number; address?: string; network?: string }; if (!Number.isInteger(body.amountCents) || (body.amountCents || 0) < 1 || !body.address || !body.network) return json({ error: 'Invalid withdrawal request' }, 400, origin);
+    const wallet = await env.DB.prepare('SELECT balance_cents,reserved_cents FROM wallets WHERE user_id=?').bind(user.id).first<{ balance_cents: number; reserved_cents: number }>(); if (!wallet || wallet.balance_cents - wallet.reserved_cents < (body.amountCents || 0)) return json({ error: 'Insufficient funds' }, 409, origin);
+    const usedToday = await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS amount FROM withdrawal_requests WHERE created_at >= date('now') AND status != 'REJECTED'").first<{ amount: number }>();
+    if (settings.daily_withdrawal_limit_cents > 0 && (usedToday?.amount || 0) + (body.amountCents || 0) > settings.daily_withdrawal_limit_cents) return json({ error: 'Daily withdrawal limit exceeded' }, 409, origin);
+    const requestId = id(); await env.DB.batch([env.DB.prepare('UPDATE wallets SET reserved_cents = reserved_cents + ? WHERE user_id=? AND balance_cents - reserved_cents >= ?').bind(body.amountCents, user.id, body.amountCents), env.DB.prepare('INSERT INTO withdrawal_requests(id,user_id,amount_cents,address,network) VALUES(?,?,?,?,?)').bind(requestId, user.id, body.amountCents, body.address, body.network), env.DB.prepare('INSERT INTO transactions(id,user_id,type,amount_cents,reference) VALUES(?,?,?,?,?)').bind(id(), user.id, 'WITHDRAWAL_PENDING', body.amountCents, requestId)]);
+    return json({ id: requestId, status: 'PENDING' }, 201, origin);
+  }
+
+  async function approveWithdrawal(request: Request, env: WorkerEnv, origin: string, requestId: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin); const body = await request.json() as { secondApproval?: boolean };
+    const row = await env.DB.prepare('SELECT status,approved_by,second_approved_by FROM withdrawal_requests WHERE id=?').bind(requestId).first<{ status: string; approved_by: string | null; second_approved_by: string | null }>(); if (!row) return json({ error: 'Withdrawal not found' }, 404, origin);
+    if (row.status !== 'PENDING' && row.status !== 'APPROVED') return json({ error: 'Withdrawal is not approvable' }, 409, origin);
+    if (!row.approved_by) await env.DB.prepare('UPDATE withdrawal_requests SET status=\'APPROVED\',approved_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(actor.id, requestId).run();
+    else if (row.approved_by !== actor.id && body.secondApproval) await env.DB.prepare('UPDATE withdrawal_requests SET second_approved_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(actor.id, requestId).run();
+    else return json({ error: 'Second approval by a different admin is required' }, 409, origin);
+    await audit(env, actor.id, 'APPROVE_WITHDRAWAL', 'WITHDRAWAL', requestId, { secondApproval: Boolean(row.approved_by) }); return json({ ok: true }, 200, origin);
+  }
+
+  async function rejectWithdrawal(request: Request, env: WorkerEnv, origin: string, requestId: string) {
+    const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
+    const row = await env.DB.prepare('SELECT user_id,amount_cents,status FROM withdrawal_requests WHERE id=?').bind(requestId).first<{ user_id: string; amount_cents: number; status: string }>();
+    if (!row || row.status === 'SENT' || row.status === 'REJECTED') return json({ error: 'Withdrawal cannot be rejected' }, 409, origin);
+    await env.DB.batch([env.DB.prepare("UPDATE withdrawal_requests SET status='REJECTED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(requestId), env.DB.prepare('UPDATE wallets SET reserved_cents = reserved_cents - ? WHERE user_id=? AND reserved_cents >= ?').bind(row.amount_cents, row.user_id, row.amount_cents), env.DB.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)').bind(id(), actor.id, 'REJECT_WITHDRAWAL', 'WITHDRAWAL', requestId, '{}')]);
+    return json({ ok: true, status: 'REJECTED' }, 200, origin);
+  }
+
   async function app(request: Request, env: WorkerEnv) {
     const origin = allowedOrigin(request, env); if (request.method === 'OPTIONS') return json({}, 204, origin); const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/api/health') return json({ ok: true, service: 'football-exchange-worker' }, 200, origin);
@@ -113,6 +187,13 @@ export interface WorkerEnv {
     if (url.pathname === '/api/clubs' && request.method === 'GET') return clubs(env, origin);
     if (url.pathname === '/api/orders' && request.method === 'GET') return orders(env, origin);
     if (url.pathname === '/api/primary-purchases' && request.method === 'POST') return primaryPurchase(request, env, origin);
+    if (url.pathname.startsWith('/api/admin/clubs/') && url.pathname.endsWith('/price') && request.method === 'POST') return adminPrice(request, env, origin, url.pathname.split('/')[4]);
+    if (url.pathname.startsWith('/api/admin/clubs/') && url.pathname.endsWith('/supply') && request.method === 'POST') return adminSupply(request, env, origin, url.pathname.split('/')[4]);
+    if (url.pathname.startsWith('/api/admin/') && request.method === 'GET') return adminList(request, env, origin, url.pathname.split('/')[3]);
+    if (url.pathname === '/api/admin/treasury/configure' && request.method === 'POST') return treasuryConfigure(request, env, origin);
+    if (url.pathname === '/api/withdrawals' && request.method === 'POST') return withdrawalQueue(request, env, origin);
+    if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/approve') && request.method === 'POST') return approveWithdrawal(request, env, origin, url.pathname.split('/')[3]);
+    if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/reject') && request.method === 'POST') return rejectWithdrawal(request, env, origin, url.pathname.split('/')[3]);
     if (url.pathname === '/api/treasury/status' && request.method === 'GET') { const user = await currentUser(request, env); if (user?.role !== 'ADMIN') return json({ error: 'Admin access required' }, 403, origin); const treasury = await env.DB.prepare('SELECT balance_cents,market_making_budget_cents,market_making_spent_cents,withdrawals_enabled,market_making_enabled,daily_withdrawal_limit_cents FROM treasury WHERE id=1').first(); return json({ treasury }, 200, origin); }
     return json({ error: 'Not found' }, 404, origin);
   }
