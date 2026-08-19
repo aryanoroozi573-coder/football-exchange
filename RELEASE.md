@@ -14,8 +14,4 @@ Treasury withdrawals and market making are disabled. The current API only suppor
 
 Market making must be configured with an explicit budget and cannot use more than the approved treasury allocation. It must never be able to withdraw arbitrary treasury funds or cover losses without a hard limit and audit trail.
 
-The Worker includes a disabled custody webhook boundary with signature verification and event idempotency. It does not send blockchain transactions. A real custody provider, network, legal review, key management policy, and incident response plan are still required before enabling it.
-
-## Backup and restore
-
-Before production, schedule encrypted D1 exports and retain at least one tested restore copy. Restore drills must verify users, wallets, holdings, orders, transactions, audit logs, treasury ledgers, withdrawal requests, and webhook idempotency records.
+Custody is fail-closed until a reviewed provider adapter is selected. The current `DisabledCustodyProvider` cannot send USDT or accept webhook signatures. Do not enable treasury withdrawals by changing an environment variable alone.

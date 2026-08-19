@@ -1,25 +1,28 @@
+CREATE TABLE IF NOT EXISTS custody_events (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  network TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  external_id TEXT NOT NULL UNIQUE,
+  tx_hash TEXT,
+  amount_cents INTEGER,
+  payload_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS treasury_ledger (
   id TEXT PRIMARY KEY,
-  type TEXT NOT NULL CHECK (type IN ('FUNDING','WITHDRAWAL_RESERVE','WITHDRAWAL_SENT','WITHDRAWAL_RELEASE','MARKET_MAKING_ALLOCATION','MARKET_MAKING_RETURN','FEE')),
+  entry_type TEXT NOT NULL CHECK (entry_type IN ('FUNDING','WITHDRAWAL','MARKET_MAKING_BUY','MARKET_MAKING_SELL','FEE','ADJUSTMENT')),
   amount_cents INTEGER NOT NULL,
-  reference TEXT NOT NULL UNIQUE,
-  metadata_json TEXT,
+  reference TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS market_making_ledger (
+CREATE INDEX IF NOT EXISTS treasury_ledger_created_idx ON treasury_ledger(created_at);
+CREATE TABLE IF NOT EXISTS market_making_trades (
   id TEXT PRIMARY KEY,
   order_id TEXT,
-  club_id TEXT NOT NULL REFERENCES clubs(id),
   side TEXT NOT NULL CHECK (side IN ('BUY','SELL')),
-  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-  budget_cents INTEGER NOT NULL CHECK (budget_cents >= 0),
-  realized_pnl_cents INTEGER NOT NULL DEFAULT 0,
+  amount_cents INTEGER NOT NULL,
+  budget_before_cents INTEGER NOT NULL,
+  budget_after_cents INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS custody_webhooks (
-  event_id TEXT PRIMARY KEY,
-  network TEXT NOT NULL,
-  tx_hash TEXT,
-  payload_hash TEXT NOT NULL,
-  processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

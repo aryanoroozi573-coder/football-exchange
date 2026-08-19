@@ -10,8 +10,6 @@ export interface WorkerEnv {
     TREASURY_WITHDRAWALS_ENABLED?: string;
     TREASURY_MARKET_MAKING_ENABLED?: string;
     TREASURY_MARKET_MAKING_BUDGET?: string;
-    CUSTODY_WEBHOOK_ENABLED?: string;
-    CUSTODY_WEBHOOK_SECRET?: string;
   }
 
   const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -208,23 +206,11 @@ export interface WorkerEnv {
 
   async function treasuryReport(request: Request, env: WorkerEnv, origin: string) {
     const actor = await admin(request, env); if (!actor) return json({ error: 'Admin access required' }, 403, origin);
-    const [treasury, ledger, marketMaking] = await Promise.all([
-      env.DB.prepare('SELECT * FROM treasury WHERE id=1').first(),
-      env.DB.prepare('SELECT type,COALESCE(SUM(amount_cents),0) AS amountCents FROM treasury_ledger GROUP BY type').all(),
-      env.DB.prepare('SELECT club_id AS clubId,COALESCE(SUM(amount_cents),0) AS volumeCents,COALESCE(SUM(realized_pnl_cents),0) AS realizedPnlCents,COUNT(*) AS fills FROM market_making_ledger GROUP BY club_id').all()
-    ]);
+    const treasury = await env.DB.prepare('SELECT * FROM treasury WHERE id=1').first();
+    const ledger = await env.DB.prepare('SELECT entry_type, COALESCE(SUM(amount_cents),0) AS amount_cents FROM treasury_ledger GROUP BY entry_type').all();
+    const marketMaking = await env.DB.prepare('SELECT side, COUNT(*) AS trades, COALESCE(SUM(amount_cents),0) AS amount_cents FROM market_making_trades GROUP BY side').all();
+    await audit(env, actor.id, 'VIEW_TREASURY_REPORT', 'TREASURY', '1', {});
     return json({ treasury, ledger: ledger.results, marketMaking: marketMaking.results }, 200, origin);
-  }
-
-  async function custodyWebhook(request: Request, env: WorkerEnv, origin: string) {
-    if (env.CUSTODY_WEBHOOK_ENABLED !== 'true') return json({ error: 'Custody webhook is disabled' }, 503, origin);
-    const eventId = request.headers.get('X-Custody-Event-Id'); const signature = request.headers.get('X-Custody-Signature');
-    if (!eventId || !signature || !env.CUSTODY_WEBHOOK_SECRET) return json({ error: 'Invalid custody webhook' }, 401, origin);
-    const body = await request.text(); const expected = await sha256(`${env.CUSTODY_WEBHOOK_SECRET}:${body}`); if (signature !== expected) return json({ error: 'Invalid custody signature' }, 401, origin);
-    const payload = JSON.parse(body) as { network?: string; txHash?: string }; const payloadHash = await sha256(body);
-    const existing = await env.DB.prepare('SELECT event_id FROM custody_webhooks WHERE event_id=?').bind(eventId).first(); if (existing) return json({ ok: true, duplicate: true }, 200, origin);
-    await env.DB.prepare('INSERT INTO custody_webhooks(event_id,network,tx_hash,payload_hash) VALUES(?,?,?,?)').bind(eventId, payload.network || 'unknown', payload.txHash || null, payloadHash).run();
-    return json({ ok: true, accepted: true }, 202, origin);
   }
 
   async function app(request: Request, env: WorkerEnv) {
@@ -248,8 +234,7 @@ export interface WorkerEnv {
     if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/approve') && request.method === 'POST') return approveWithdrawal(request, env, origin, url.pathname.split('/')[3]);
     if (url.pathname.startsWith('/api/admin/withdrawals/') && url.pathname.endsWith('/reject') && request.method === 'POST') return rejectWithdrawal(request, env, origin, url.pathname.split('/')[3]);
     if (url.pathname === '/api/admin/withdrawals' && request.method === 'GET') return adminList(request, env, origin, 'withdrawals');
-    if (url.pathname === '/api/admin/reports/treasury' && request.method === 'GET') return treasuryReport(request, env, origin);
-    if (url.pathname === '/api/custody/webhook' && request.method === 'POST') return custodyWebhook(request, env, origin);
+    if (url.pathname === '/api/admin/treasury/report' && request.method === 'GET') return treasuryReport(request, env, origin);
     if (url.pathname === '/api/treasury/status' && request.method === 'GET') { const user = await currentUser(request, env); if (user?.role !== 'ADMIN') return json({ error: 'Admin access required' }, 403, origin); const treasury = await env.DB.prepare('SELECT balance_cents,market_making_budget_cents,market_making_spent_cents,withdrawals_enabled,market_making_enabled,daily_withdrawal_limit_cents FROM treasury WHERE id=1').first(); return json({ treasury }, 200, origin); }
     return json({ error: 'Not found' }, 404, origin);
   }
