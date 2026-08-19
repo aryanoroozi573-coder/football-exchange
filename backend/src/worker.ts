@@ -67,13 +67,13 @@ export interface WorkerEnv {
   }
 
   async function clubs(env: WorkerEnv, origin: string) {
-    const rows = await env.DB.prepare('SELECT id,code,name,price_cents,shares_issued,is_frozen,frozen_reason FROM clubs ORDER BY name').all<{ id: string }>();
-    return json({ clubs: rows.results }, 200, origin);
+    const rows = await env.DB.prepare('SELECT id,code,name,price_cents,shares_issued,is_frozen,frozen_reason FROM clubs ORDER BY name').all<{ id: string; code: string; name: string; price_cents: number; shares_issued: number; is_frozen: number; frozen_reason: string | null }>();
+    return json({ clubs: rows.results.map((club: { id: string; code: string; name: string; price_cents: number; shares_issued: number; is_frozen: number; frozen_reason: string | null }) => ({ id: club.id, code: club.code, name: club.name, price: club.price_cents / 100, sharesIssued: club.shares_issued, isFrozen: Boolean(club.is_frozen), frozenReason: club.frozen_reason || '' })) }, 200, origin);
   }
 
   async function orders(env: WorkerEnv, origin: string) {
-    const rows = await env.DB.prepare("SELECT id,user_id AS userId,club_id AS clubId,side,price_cents,shares,remaining FROM orders WHERE status='OPEN' AND remaining > 0 ORDER BY created_at").all<{ id: string }>();
-    return json({ orders: rows.results }, 200, origin);
+    const rows = await env.DB.prepare("SELECT id,user_id AS userId,club_id AS clubId,side,price_cents,shares,remaining FROM orders WHERE status='OPEN' AND remaining > 0 ORDER BY created_at").all<{ id: string; userId: string; clubId: string; side: string; price_cents: number; shares: number; remaining: number }>();
+    return json({ orders: rows.results.map((order: { id: string; userId: string; clubId: string; side: string; price_cents: number; shares: number; remaining: number }) => ({ id: order.id, userId: order.userId, clubId: order.clubId, side: order.side, price: order.price_cents / 100, shares: order.shares, remaining: order.remaining })) }, 200, origin);
   }
 
   async function wallet(request: Request, env: WorkerEnv, origin: string) {

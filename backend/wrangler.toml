@@ -5,11 +5,13 @@ compatibility_date = "2026-08-19"
 [[d1_databases]]
 binding = "DB"
 database_name = "football-exchange"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "d52e49a0-03f5-4e9b-ab15-70a3d1d6dbc8"
 migrations_dir = "migrations"
 
 [vars]
 # Public, non-secret configuration only.
+ALLOWED_ORIGIN = "https://football-exchange.pages.dev"
+SESSION_TTL_SECONDS = "604800"
 # Store secrets with: wrangler secret put FOOTBALL_API_KEY
 # Store secrets with: wrangler secret put PAYMENT_WEBHOOK_SECRET
 TREASURY_WITHDRAWALS_ENABLED = "false"
