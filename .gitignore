@@ -16,7 +16,8 @@ backend/.env.*
 .wrangler/
 
 # Local tooling and OS files
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 .DS_Store
 Thumbs.db
 npm-debug.log*
